@@ -23,6 +23,17 @@ import {
   ShotZoneSummary,
 } from './types/basketball';
 import { buildOnOffSplits, buildShotProfile, computePercentilesMap } from './utils/analytics';
+import {
+  AppRoute,
+  applyClientSeo,
+  buildComparePath,
+  buildPlayerPath,
+  buildRoutePath,
+  buildSeoMetadata,
+  isPlainLeftClick,
+  parseAppPath,
+  STATIC_ROUTE_PATHS,
+} from './utils/seo';
 import { WatchlistTable } from './components/WatchlistTable';
 import { PlayerDossier } from './components/PlayerDossier';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -31,7 +42,10 @@ import { ApiSearchView } from './components/ApiSearchView';
 import { ScoutingFeedView } from './components/ScoutingFeedView';
 import { BigBoardView } from './components/BigBoardView';
 import { ScheduleRecapView } from './components/ScheduleRecapView';
+import { TrafficStatsView } from './components/TrafficStatsView';
+import { isAdminUser, recordSiteVisit } from './utils/traffic';
 import {
+  Activity,
   BarChart3,
   CalendarDays,
   GitCompare,
@@ -47,15 +61,7 @@ import {
   X,
 } from 'lucide-react';
 
-type ActiveRoute =
-  | 'watchlist'
-  | 'schedule'
-  | 'leaderboard'
-  | 'bigboard'
-  | 'feed'
-  | 'compare'
-  | 'api-search'
-  | 'dossier';
+type ActiveRoute = AppRoute;
 
 const GUEST_SHORTLIST_KEY = 'hoopscope_guest_shortlist_v1';
 
@@ -77,12 +83,23 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
+  const initialParsed = useMemo(
+    () =>
+      parseAppPath(
+        typeof window !== 'undefined' ? window.location.pathname : '/',
+        new Set(INITIAL_ROSTER.map((p) => p.id))
+      ),
+    []
+  );
+
   const [baseRoster, setBaseRoster] = useState<PlayerProfile[]>(INITIAL_ROSTER);
   const [customPlayers, setCustomPlayers] = useState<PlayerProfile[]>([]);
-  const [activeRoute, setActiveRoute] = useState<ActiveRoute>('watchlist');
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string>('dame-sarr');
-  const [compareAId, setCompareAId] = useState<string>('dame-sarr');
-  const [compareBId, setCompareBId] = useState<string>('tyran-stokes');
+  const [activeRoute, setActiveRoute] = useState<ActiveRoute>(initialParsed.route);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>(
+    initialParsed.playerId || 'dame-sarr'
+  );
+  const [compareAId, setCompareAId] = useState<string>(initialParsed.compareAId || 'dame-sarr');
+  const [compareBId, setCompareBId] = useState<string>(initialParsed.compareBId || 'tyran-stokes');
   const [minMinutes, setMinMinutes] = useState<MinutesThreshold>(0);
   const [shortlist, setShortlist] = useState<string[]>(() => readGuestShortlist());
 
@@ -296,6 +313,8 @@ export default function App() {
     [allPlayers, selectedPlayerId]
   );
 
+  const adminUser = useMemo(() => isAdminUser(user), [user]);
+
   const quickJumpMatches = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
     if (q.length < 2) return [];
@@ -461,28 +480,136 @@ export default function App() {
     }
   }
 
+  const pushUrlPath = useCallback((path: string, replace = false) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname === path) return;
+    if (replace) {
+      window.history.replaceState(null, '', path);
+    } else {
+      window.history.pushState(null, '', path);
+    }
+  }, []);
+
+  const navigateToStaticRoute = useCallback(
+    (route: Exclude<ActiveRoute, 'dossier'>) => {
+      setActiveRoute(route);
+      setMobileMenuOpen(false);
+      const targetPath =
+        route === 'compare'
+          ? buildComparePath(compareAId, compareBId)
+          : STATIC_ROUTE_PATHS[route];
+      pushUrlPath(targetPath);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [compareAId, compareBId, pushUrlPath]
+  );
+
+  // Sync browser Back / Forward buttons with app route state
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseAppPath(window.location.pathname);
+      setActiveRoute(parsed.route);
+      if (parsed.playerId) setSelectedPlayerId(parsed.playerId);
+      if (parsed.compareAId) setCompareAId(parsed.compareAId);
+      if (parsed.compareBId) setCompareBId(parsed.compareBId);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Dynamically update document <title>, meta description, OpenGraph, canonical & Schema.org JSON-LD
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const seo = buildSeoMetadata(
+      {
+        route: activeRoute,
+        playerId: activeRoute === 'dossier' ? selectedPlayer?.id || selectedPlayerId : undefined,
+        compareAId: activeRoute === 'compare' ? compareAId : undefined,
+        compareBId: activeRoute === 'compare' ? compareBId : undefined,
+        isCanonical: true,
+      },
+      window.location.origin,
+      allPlayers
+    );
+    applyClientSeo(seo, window.location.origin);
+  }, [activeRoute, selectedPlayer, selectedPlayerId, compareAId, compareBId, allPlayers]);
+
+  // Record anonymous page visit once auth state has resolved (excludes admin & /traffico)
+  useEffect(() => {
+    if (!authReady || adminUser || activeRoute === 'traffic') return;
+    const currentPlayerId =
+      activeRoute === 'dossier' ? selectedPlayer?.id || selectedPlayerId : undefined;
+    const currentPlayerName = activeRoute === 'dossier' ? selectedPlayer?.name : undefined;
+    const currentPath =
+      activeRoute === 'dossier'
+        ? buildPlayerPath(currentPlayerId || 'dame-sarr')
+        : activeRoute === 'compare'
+          ? buildComparePath(compareAId, compareBId)
+          : STATIC_ROUTE_PATHS[activeRoute];
+
+    void recordSiteVisit({
+      route: activeRoute,
+      path: currentPath,
+      playerId: currentPlayerId,
+      playerName: currentPlayerName,
+      isSignedIn: Boolean(user && user.emailVerified),
+      isAdmin: adminUser,
+    });
+  }, [
+    authReady,
+    adminUser,
+    activeRoute,
+    selectedPlayer?.id,
+    selectedPlayer?.name,
+    selectedPlayerId,
+    compareAId,
+    compareBId,
+    user,
+  ]);
+
   function handleOpenPlayer(playerId: string) {
     setSelectedPlayerId(playerId);
     setActiveRoute('dossier');
     setShowQuickJump(false);
     setMobileMenuOpen(false);
+    pushUrlPath(buildPlayerPath(playerId));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleCompareFromDossier(playerId: string) {
-    setCompareAId(playerId);
-    if (compareBId === playerId) {
+    let nextB = compareBId;
+    if (nextB === playerId) {
       const alt = allPlayers.find((p) => p.id !== playerId);
-      if (alt) setCompareBId(alt.id);
+      if (alt) nextB = alt.id;
     }
+    setCompareAId(playerId);
+    setCompareBId(nextB);
     setActiveRoute('compare');
+    pushUrlPath(buildComparePath(playerId, nextB));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleComparePair(playerAId: string, playerBId: string) {
     setCompareAId(playerAId);
     setCompareBId(playerBId);
     setActiveRoute('compare');
+    pushUrlPath(buildComparePath(playerAId, playerBId));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleChangeCompareA(nextA: string) {
+    setCompareAId(nextA);
+    if (activeRoute === 'compare') {
+      pushUrlPath(buildComparePath(nextA, compareBId), true);
+    }
+  }
+
+  function handleChangeCompareB(nextB: string) {
+    setCompareBId(nextB);
+    if (activeRoute === 'compare') {
+      pushUrlPath(buildComparePath(compareAId, nextB), true);
+    }
   }
 
   async function handleToggleShortlist(playerId: string) {
@@ -560,6 +687,9 @@ export default function App() {
     { id: 'feed', label: 'Feed Scouting', icon: <MessageSquareText className="w-4 h-4" /> },
     { id: 'compare', label: 'Confronto 1v1', icon: <GitCompare className="w-4 h-4" /> },
     { id: 'api-search', label: 'Cerca & Aggiungi API', icon: <UserPlus className="w-4 h-4" /> },
+    ...(adminUser
+      ? [{ id: 'traffic' as const, label: 'Traffico & Visite', icon: <Activity className="w-4 h-4" /> }]
+      : []),
   ];
 
   const breadcrumbLabel =
@@ -577,7 +707,9 @@ export default function App() {
                 ? 'Confronto 1v1'
                 : activeRoute === 'api-search'
                   ? 'Ricerca API NCAA'
-                  : selectedPlayer?.name || 'Scheda Giocatore';
+                  : activeRoute === 'traffic'
+                    ? 'Traffico & Visite'
+                    : selectedPlayer?.name || 'Scheda Giocatore';
 
   const italianCount = allPlayers.filter((p) => p.isItalian).length;
   const draftCount = allPlayers.filter((p) => Boolean(p.draftRank)).length;
@@ -587,23 +719,36 @@ export default function App() {
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-[#0E141E] border-r border-white/8 sticky top-0 h-screen">
         <div className="px-5 h-16 flex items-center border-b border-white/8">
-          <button
-            type="button"
-            onClick={() => setActiveRoute('watchlist')}
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+              navigateToStaticRoute('watchlist');
+            }}
             className="font-display text-2xl font-bold tracking-wide text-white whitespace-nowrap"
           >
             HoopScope <span className="text-[#F97316]">NCAA</span>
-          </button>
+          </a>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav aria-label="Navigazione principale" className="flex-1 p-3 space-y-1">
           {navItems.map((item) => {
             const active = activeRoute === item.id;
+            const href = buildRoutePath(item.id, {
+              compareAId: item.id === 'compare' ? compareAId : undefined,
+              compareBId: item.id === 'compare' ? compareBId : undefined,
+            });
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => setActiveRoute(item.id)}
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  navigateToStaticRoute(item.id);
+                }}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#192231] text-white'
@@ -612,7 +757,7 @@ export default function App() {
               >
                 <span className={active ? 'text-[#F97316]' : 'text-slate-500'}>{item.icon}</span>
                 {item.label}
-              </button>
+              </a>
             );
           })}
         </nav>
@@ -666,16 +811,22 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+            <nav aria-label="Navigazione mobile" className="flex-1 p-3 space-y-1">
               {navItems.map((item) => {
                 const active = activeRoute === item.id;
+                const href = buildRoutePath(item.id, {
+                  compareAId: item.id === 'compare' ? compareAId : undefined,
+                  compareBId: item.id === 'compare' ? compareBId : undefined,
+                });
                 return (
-                  <button
+                  <a
                     key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveRoute(item.id);
-                      setMobileMenuOpen(false);
+                    href={href}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      navigateToStaticRoute(item.id);
                     }}
                     className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors ${
                       active ? 'bg-[#192231] text-white' : 'text-slate-400 hover:text-white'
@@ -683,7 +834,7 @@ export default function App() {
                   >
                     <span className={active ? 'text-[#F97316]' : 'text-slate-500'}>{item.icon}</span>
                     {item.label}
-                  </button>
+                  </a>
                 );
               })}
             </nav>
@@ -720,13 +871,17 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate">
-              <button
-                type="button"
-                onClick={() => setActiveRoute('watchlist')}
+              <a
+                href="/"
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  navigateToStaticRoute('watchlist');
+                }}
                 className="text-slate-400 hover:text-white transition-colors whitespace-nowrap hidden sm:inline"
               >
                 Stagione 2026–27
-              </button>
+              </a>
               <span className="text-slate-600 hidden sm:inline">/</span>
               <span className="font-semibold text-white truncate">{breadcrumbLabel}</span>
             </div>
@@ -751,10 +906,18 @@ export default function App() {
             {showQuickJump && quickJumpMatches.length > 0 && (
               <div className="absolute left-0 right-0 mt-1.5 bg-[#121822] border border-white/12 rounded-xl shadow-2xl overflow-hidden z-40">
                 {quickJumpMatches.map((p) => (
-                  <button
+                  <a
                     key={p.id}
-                    type="button"
-                    onMouseDown={() => handleOpenPlayer(p.id)}
+                    href={buildPlayerPath(p.id)}
+                    onMouseDown={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      handleOpenPlayer(p.id);
+                    }}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                    }}
                     className="w-full px-3.5 py-2.5 text-left hover:bg-white/6 flex items-center justify-between gap-3 border-b border-white/6 last:border-b-0"
                   >
                     <div>
@@ -766,7 +929,7 @@ export default function App() {
                     <span className="font-mono-tabular text-xs text-emerald-400 font-medium">
                       {p.pts.toFixed(1)} PTS
                     </span>
-                  </button>
+                  </a>
                 ))}
               </div>
             )}
@@ -860,8 +1023,8 @@ export default function App() {
               minMinutes={minMinutes}
               playerAId={compareAId}
               playerBId={compareBId}
-              onChangeA={setCompareAId}
-              onChangeB={setCompareBId}
+              onChangeA={handleChangeCompareA}
+              onChangeB={handleChangeCompareB}
               onOpenPlayer={handleOpenPlayer}
             />
           )}
@@ -877,6 +1040,17 @@ export default function App() {
             />
           )}
 
+          {activeRoute === 'traffic' && (
+            <TrafficStatsView
+              user={user}
+              players={allPlayers}
+              onSignIn={handleSignIn}
+              onSelectPlayer={handleOpenPlayer}
+              onBackHome={() => navigateToStaticRoute('watchlist')}
+              onNotify={showToast}
+            />
+          )}
+
           {activeRoute === 'dossier' && selectedPlayer && (
             <PlayerDossier
               player={selectedPlayer}
@@ -887,7 +1061,7 @@ export default function App() {
               isShortlisted={shortlist.includes(selectedPlayer.id)}
               onToggleShortlist={(id) => void handleToggleShortlist(id)}
               user={user}
-              onBack={() => setActiveRoute('watchlist')}
+              onBack={() => navigateToStaticRoute('watchlist')}
               onSelectPlayer={handleOpenPlayer}
               onCompare={handleCompareFromDossier}
               onComparePair={handleComparePair}

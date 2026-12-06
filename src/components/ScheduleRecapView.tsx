@@ -3,6 +3,7 @@ import {
   PlayerProfile,
   ScheduleGamesResponse,
 } from '../types/basketball';
+import { buildPlayerPath, isPlainLeftClick } from '../utils/seo';
 import { Calendar, Clock, RefreshCw, Star } from 'lucide-react';
 
 interface ScheduleRecapViewProps {
@@ -407,9 +408,13 @@ export const ScheduleRecapView: React.FC<ScheduleRecapViewProps> = ({
                             />
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => onSelectPlayer(mp.id)}
+                          <a
+                            href={buildPlayerPath(mp.id)}
+                            onClick={(e) => {
+                              if (!isPlainLeftClick(e)) return;
+                              e.preventDefault();
+                              onSelectPlayer(mp.id);
+                            }}
                             className="text-left min-w-0 group"
                           >
                             <div className="text-xs font-semibold text-slate-100 group-hover:text-orange-400 transition-colors truncate">
@@ -422,7 +427,7 @@ export const ScheduleRecapView: React.FC<ScheduleRecapViewProps> = ({
                                 <span className="text-orange-400 font-mono-tabular"> · #{mp.draftRank}</span>
                               )}
                             </div>
-                          </button>
+                          </a>
                         </div>
 
                         {/* Boxscore for Live/Finished vs Season Avg for Upcoming */}

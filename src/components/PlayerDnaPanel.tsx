@@ -6,6 +6,7 @@ import {
   computeSkillDNA,
   getPercentileColorClass,
 } from '../utils/analytics';
+import { buildComparePath, buildPlayerPath, isPlainLeftClick } from '../utils/seo';
 import { GitCompare } from 'lucide-react';
 
 interface PlayerDnaPanelProps {
@@ -277,9 +278,13 @@ export const PlayerDnaPanel: React.FC<PlayerDnaPanelProps> = ({
                     key={comp.player.id}
                     className="py-3 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <button
-                      type="button"
-                      onClick={() => onSelectPlayer(comp.player.id)}
+                    <a
+                      href={buildPlayerPath(comp.player.id)}
+                      onClick={(e) => {
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        onSelectPlayer(comp.player.id);
+                      }}
                       className="text-left min-w-0 flex-1 group"
                     >
                       <div className="flex items-baseline gap-2">
@@ -297,21 +302,25 @@ export const PlayerDnaPanel: React.FC<PlayerDnaPanelProps> = ({
                           {comp.player.pts.toFixed(1)} PTS · {comp.player.tsPct.toFixed(1)}% TS
                         </span>
                       </div>
-                    </button>
+                    </a>
 
                     <div className="flex items-center gap-3 shrink-0">
                       <div className="text-right font-mono-tabular">
                         <div className="text-sm font-bold text-emerald-400">{comp.similarityPct}%</div>
                         <div className="text-[10px] text-slate-500">affinità</div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onComparePair(player.id, comp.player.id)}
+                      <a
+                        href={buildComparePath(player.id, comp.player.id)}
+                        onClick={(e) => {
+                          if (!isPlainLeftClick(e)) return;
+                          e.preventDefault();
+                          onComparePair(player.id, comp.player.id);
+                        }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-[#121822] hover:bg-[#192231] text-slate-200 border border-white/10 rounded-lg transition-colors whitespace-nowrap"
                       >
                         <GitCompare className="w-3.5 h-3.5 text-orange-400" />
                         1v1
-                      </button>
+                      </a>
                     </div>
                   </div>
                 ))}

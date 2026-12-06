@@ -378,6 +378,71 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SiteVisit": {
+      "title": "SiteVisit",
+      "description": "Evento anonimo di visualizzazione pagina per il monitoraggio traffico riservato all'amministratore.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^/[a-zA-Z0-9/_\\-]*$"
+        },
+        "route": {
+          "type": "string",
+          "enum": ["watchlist", "schedule", "leaderboard", "bigboard", "feed", "compare", "api-search", "dossier"]
+        },
+        "playerId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "referrerHost": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "device": {
+          "type": "string",
+          "enum": ["mobile", "tablet", "desktop"]
+        },
+        "isSignedIn": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sessionId",
+        "dayKey",
+        "path",
+        "route",
+        "device",
+        "isSignedIn",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -400,6 +465,10 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Profili privati degli scout autenticati."
+    },
+    "/site_visits/{visitId}": {
+      "schema": { "$ref": "#/entities/SiteVisit" },
+      "description": "Eventi anonimi di visualizzazione pagina leggibili e cancellabili esclusivamente dall'amministratore."
     }
   }
 }

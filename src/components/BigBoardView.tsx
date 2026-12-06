@@ -80,11 +80,11 @@ function buildDefaultTiers(players: PlayerProfile[], boardType: BigBoardType): T
       .filter((p) => Boolean(p.draftRank))
       .sort((a, b) => (a.draftRank || 999) - (b.draftRank || 999));
     return {
-      tier1: ranked.slice(0, 10).map((p) => p.id),
-      tier2: ranked.slice(10, 20).map((p) => p.id),
-      tier3: ranked.slice(20, 30).map((p) => p.id),
-      tier4: ranked.slice(30, 38).map((p) => p.id),
-      tier5: ranked.slice(38, 46).map((p) => p.id),
+      tier1: ranked.slice(0, 14).map((p) => p.id),
+      tier2: ranked.slice(14, 30).map((p) => p.id),
+      tier3: ranked.slice(30, 55).map((p) => p.id),
+      tier4: ranked.slice(55, 80).map((p) => p.id),
+      tier5: ranked.slice(80, 100).map((p) => p.id),
     };
   }
 

@@ -7,6 +7,7 @@ import {
 } from '../types/basketball';
 import { formatSigned, getPercentileColorClass } from '../utils/analytics';
 import { exportWatchlistCsv } from '../utils/export';
+import { buildPlayerPath, isPlainLeftClick } from '../utils/seo';
 import { ArrowDown, ArrowUp, Download, Search, Star } from 'lucide-react';
 
 interface WatchlistTableProps {
@@ -41,7 +42,8 @@ type SortKey =
   | 'midPct'
   | 'threePct'
   | 'threePAr'
-  | 'ftr';
+  | 'ftr'
+  | 'draftRank';
 
 const MIN_THRESHOLDS: Array<{ value: MinutesThreshold; label: string }> = [
   { value: 0, label: 'Tutti' },
@@ -115,6 +117,8 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
             return p.onOff.onNet;
           case 'offNet':
             return p.onOff.offNet;
+          case 'draftRank':
+            return p.draftRank ?? 999;
           default:
             return p[sortKey];
         }
@@ -144,7 +148,7 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
       setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'name' || key === 'drtg' ? 'asc' : 'desc');
+      setSortDir(key === 'name' || key === 'drtg' || key === 'draftRank' ? 'asc' : 'desc');
     }
   }
 
@@ -218,10 +222,14 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onSelectPlayer(leaders.byBpm.id)}
-              className="text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
+            <a
+              href={buildPlayerPath(leaders.byBpm.id)}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onSelectPlayer(leaders.byBpm.id);
+              }}
+              className="block text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
             >
               <div className="text-[11px] text-slate-400">Leader BPM</div>
               <div className="mt-1 flex items-baseline justify-between gap-2">
@@ -230,12 +238,16 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
                   {formatSigned(leaders.byBpm.bpm)}
                 </span>
               </div>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectPlayer(leaders.byOnOff.id)}
-              className="text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
+            <a
+              href={buildPlayerPath(leaders.byOnOff.id)}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onSelectPlayer(leaders.byOnOff.id);
+              }}
+              className="block text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
             >
               <div className="text-[11px] text-slate-400">Leader Net On/Off</div>
               <div className="mt-1 flex items-baseline justify-between gap-2">
@@ -244,12 +256,16 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
                   {formatSigned(leaders.byOnOff.onOff.netDiff)}
                 </span>
               </div>
-            </button>
+            </a>
 
-            <button
-              type="button"
-              onClick={() => onSelectPlayer(leaders.byTs.id)}
-              className="text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
+            <a
+              href={buildPlayerPath(leaders.byTs.id)}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onSelectPlayer(leaders.byTs.id);
+              }}
+              className="block text-left bg-[#121822] hover:bg-[#17202E] border border-white/8 rounded-xl p-3.5 transition-colors"
             >
               <div className="text-[11px] text-slate-400">Leader True Shooting (TS%)</div>
               <div className="mt-1 flex items-baseline justify-between gap-2">
@@ -258,7 +274,7 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
                   {leaders.byTs.tsPct.toFixed(1)}%
                 </span>
               </div>
-            </button>
+            </a>
           </div>
         )}
       </div>
@@ -278,7 +294,16 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
             <button
               key={g.id}
               type="button"
-              onClick={() => setGroupTab(g.id)}
+              onClick={() => {
+                setGroupTab(g.id);
+                if (g.id === 'draft2027') {
+                  setSortKey('draftRank');
+                  setSortDir('asc');
+                } else if (sortKey === 'draftRank') {
+                  setSortKey('bpm');
+                  setSortDir('desc');
+                }
+              }}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 groupTab === g.id ? 'bg-[#192231] text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -363,6 +388,7 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
             <thead>
               <tr className="border-b border-white/10 bg-[#0E141E]">
                 <th className="py-2.5 pl-3 pr-1 w-8 font-medium" aria-label="Preferiti" />
+                {renderSortHeader('Rank', 'draftRank', 'right')}
                 {renderSortHeader('Giocatore', 'name', 'left')}
                 <th className="py-2.5 px-2.5 text-left font-medium text-slate-400 whitespace-nowrap">
                   College · Conf
@@ -415,7 +441,7 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
             <tbody className="divide-y divide-white/6">
               {sorted.length === 0 ? (
                 <tr>
-                  <td colSpan={13} className="py-10 text-center text-slate-400">
+                  <td colSpan={14} className="py-10 text-center text-slate-400">
                     {groupTab === 'shortlist' && shortlist.length === 0
                       ? 'La tua Shortlist è vuota: clicca la stella accanto a un giocatore per aggiungerlo.'
                       : 'Nessun giocatore corrisponde ai filtri o alla soglia minuti selezionati.'}
@@ -454,8 +480,26 @@ export const WatchlistTable: React.FC<WatchlistTableProps> = ({
                           />
                         </button>
                       </td>
+                      <td className="py-2.5 px-2 text-right font-mono-tabular whitespace-nowrap">
+                        {p.draftRank ? (
+                          <span className="text-orange-400 font-semibold">#{p.draftRank}</span>
+                        ) : (
+                          <span className="text-slate-600">—</span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-2.5 whitespace-nowrap">
-                        <div className="font-semibold text-slate-100">{p.name}</div>
+                        <a
+                          href={buildPlayerPath(p.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isPlainLeftClick(e)) return;
+                            e.preventDefault();
+                            onSelectPlayer(p.id);
+                          }}
+                          className="font-semibold text-slate-100 hover:text-orange-400 transition-colors"
+                        >
+                          {p.name}
+                        </a>
                         <div className="text-[11px] text-slate-400">
                           {p.position} · {p.classYear} · {p.height}
                           {p.isItalian && <span className="text-sky-400"> · ITA</span>}

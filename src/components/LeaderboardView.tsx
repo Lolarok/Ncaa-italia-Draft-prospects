@@ -6,6 +6,7 @@ import {
   Position,
 } from '../types/basketball';
 import { formatSigned, getPercentileColorClass } from '../utils/analytics';
+import { buildPlayerPath, isPlainLeftClick } from '../utils/seo';
 import { BarChart3, Crosshair, Star } from 'lucide-react';
 
 interface LeaderboardViewProps {
@@ -613,9 +614,18 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                           {idx + 1}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="font-semibold text-slate-100 hover:text-orange-400 transition-colors">
+                          <a
+                            href={buildPlayerPath(p.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!isPlainLeftClick(e)) return;
+                              e.preventDefault();
+                              onSelectPlayer(p.id);
+                            }}
+                            className="font-semibold text-slate-100 hover:text-orange-400 transition-colors"
+                          >
                             {p.name}
-                          </div>
+                          </a>
                           <div className="text-[11px] text-slate-400">
                             {p.position} · {p.classYear}
                             {p.isItalian ? ' · ITA' : ''}

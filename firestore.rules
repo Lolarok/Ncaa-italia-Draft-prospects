@@ -16,6 +16,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'darioskerletic@gmail.com';
+    }
+
     function isOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
@@ -199,6 +203,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSiteVisit(data) {
+      return data.keys().hasAll(['sessionId', 'dayKey', 'path', 'route', 'device', 'isSignedIn', 'createdAt'])
+        && data.keys().hasOnly(['sessionId', 'dayKey', 'path', 'route', 'playerId', 'playerName', 'referrerHost', 'device', 'isSignedIn', 'createdAt'])
+        && data.sessionId is string && data.sessionId.size() >= 8 && data.sessionId.size() <= 64 && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.dayKey is string && data.dayKey.size() == 10 && data.dayKey.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && data.path is string && data.path.size() >= 1 && data.path.size() <= 160 && data.path.matches('^/[a-zA-Z0-9/_\\-]*$')
+        && data.route in ['watchlist', 'schedule', 'leaderboard', 'bigboard', 'feed', 'compare', 'api-search', 'dossier']
+        && (!('playerId' in data) || (data.playerId is string && data.playerId.size() >= 2 && data.playerId.size() <= 128 && data.playerId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('playerName' in data) || (data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 100))
+        && (!('referrerHost' in data) || (data.referrerHost is string && data.referrerHost.size() >= 1 && data.referrerHost.size() <= 120))
+        && data.device in ['mobile', 'tablet', 'desktop']
+        && data.isSignedIn is bool
+        && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /scouting_notes/{noteId} {
@@ -302,6 +321,16 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'shortlist', 'updatedAt'])
         );
       allow delete: if false;
+    }
+
+    match /site_visits/{visitId} {
+      allow get: if isValidId(visitId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(visitId)
+        && isValidSiteVisit(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(visitId) && isAdmin();
     }
   }
 }

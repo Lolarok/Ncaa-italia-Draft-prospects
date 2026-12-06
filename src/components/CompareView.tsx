@@ -6,6 +6,7 @@ import {
   computeSkillDNA,
   formatSigned,
 } from '../utils/analytics';
+import { buildPlayerPath, isPlainLeftClick } from '../utils/seo';
 
 interface CompareViewProps {
   players: PlayerProfile[];
@@ -138,13 +139,17 @@ export const CompareView: React.FC<CompareViewProps> = ({
           <div className="bg-[#0A0E14] border border-orange-500/35 rounded-xl p-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-orange-400 font-semibold">Giocatore A</span>
-              <button
-                type="button"
-                onClick={() => onOpenPlayer(playerA.id)}
+              <a
+                href={buildPlayerPath(playerA.id)}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  onOpenPlayer(playerA.id);
+                }}
                 className="text-slate-400 hover:text-white underline underline-offset-2"
               >
                 Apri scheda
-              </button>
+              </a>
             </div>
             <select
               value={playerA.id}
@@ -170,13 +175,17 @@ export const CompareView: React.FC<CompareViewProps> = ({
           <div className="bg-[#0A0E14] border border-sky-500/35 rounded-xl p-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-sky-400 font-semibold">Giocatore B</span>
-              <button
-                type="button"
-                onClick={() => onOpenPlayer(playerB.id)}
+              <a
+                href={buildPlayerPath(playerB.id)}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  onOpenPlayer(playerB.id);
+                }}
                 className="text-slate-400 hover:text-white underline underline-offset-2"
               >
                 Apri scheda
-              </button>
+              </a>
             </div>
             <select
               value={playerB.id}

@@ -1,12 +1,45 @@
 import express from 'express';
+import fs from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { INITIAL_ROSTER } from './src/data/rosterData';
+import {
+  buildSeoMetadata,
+  buildSitemapXml,
+  parseAppPath,
+  renderSeoHeadTags,
+} from './src/utils/seo';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const KNOWN_PLAYER_IDS = new Set(INITIAL_ROSTER.map((p) => p.id));
+
+function getRequestOrigin(req: express.Request): string {
+  const envUrl = process.env.APP_URL?.trim();
+  if (envUrl && /^https?:\/\//i.test(envUrl)) {
+    return envUrl.replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto || req.protocol || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`)
+    .split(',')[0]
+    .trim();
+  return `${proto}://${host}`;
+}
+
+function injectSeoIntoHtml(htmlTemplate: string, req: express.Request): string {
+  const origin = getRequestOrigin(req);
+  const parsed = parseAppPath(req.path || '/', KNOWN_PLAYER_IDS);
+  const seo = buildSeoMetadata(parsed, origin, INITIAL_ROSTER);
+  const seoBlock = `<!-- SEO_HEAD_START -->\n    ${renderSeoHeadTags(seo, origin)}\n    <!-- SEO_HEAD_END -->`;
+  return htmlTemplate.replace(
+    /<!-- SEO_HEAD_START -->[\s\S]*?<!-- SEO_HEAD_END -->/,
+    () => seoBlock
+  );
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -457,7 +490,7 @@ async function startServer() {
   app.post('/api/stats/sync', async (req, res) => {
     try {
       const requested: Array<{ id: string; espnId?: string; name: string; team: string; position?: 'G' | 'F' | 'C' }> =
-        Array.isArray(req.body?.players) ? req.body.players.slice(0, 120) : [];
+        Array.isArray(req.body?.players) ? req.body.players.slice(0, 220) : [];
 
       const matched: Record<string, LiveAdvancedStats> = {};
       const batchSize = 16;
@@ -466,6 +499,7 @@ async function startServer() {
         const chunk = requested.slice(i, i + batchSize);
         await Promise.all(
           chunk.map(async (p) => {
+            if (p.espnId && p.espnId.startsWith('intl-')) return;
             let resolvedEspnId = p.espnId ? String(p.espnId).replace(/[^0-9]/g, '') : '';
             let resolvedTeam = p.team;
             let resolvedPos = p.position;
@@ -807,7 +841,7 @@ async function startServer() {
         position: 'G' | 'F' | 'C';
         isItalian: boolean;
         draftRank?: number;
-      }> = Array.isArray(req.body?.players) ? req.body.players.slice(0, 150) : [];
+      }> = Array.isArray(req.body?.players) ? req.body.players.slice(0, 220) : [];
 
       // Fetch ESPN D1 scoreboard (cached 4 min for today, 20 min for yesterday/tomorrow)
       const sbTtl = day === 'today' ? 4 * 60 * 1000 : 20 * 60 * 1000;
@@ -860,9 +894,10 @@ async function startServer() {
 
       const events = sbData?.events || [];
 
-      // Index our monitored players by canonical team key
+      // Index our monitored NCAA players by canonical team key (skip non-NCAA international clubs)
       const teamPlayersMap = new Map<string, typeof players>();
       for (const p of players) {
+        if (p.espnId && p.espnId.startsWith('intl-')) continue;
         const key = canonicalTeamName(p.team);
         if (!key) continue;
         const arr = teamPlayersMap.get(key) || [];
@@ -1072,18 +1107,61 @@ async function startServer() {
     }
   });
 
+  // SEO: robots.txt & dynamic XML sitemap covering all sections + all monitored player dossiers
+  app.get('/robots.txt', (req, res) => {
+    const origin = getRequestOrigin(req);
+    res.type('text/plain; charset=utf-8').send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        '',
+        `Sitemap: ${origin}/sitemap.xml`,
+      ].join('\n')
+    );
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = getRequestOrigin(req);
+    const xml = buildSitemapXml(origin, INITIAL_ROSTER);
+    res.type('application/xml; charset=utf-8').send(xml);
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API endpoint not found' });
+        return;
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        let template = fs.readFileSync(indexPath, 'utf-8');
+        template = injectSeoIntoHtml(template, req);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const prodTemplate = fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API endpoint not found' });
+        return;
+      }
+      const html = injectSeoIntoHtml(prodTemplate, req);
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
     });
   }
 

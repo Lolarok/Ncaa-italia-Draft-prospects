@@ -10,6 +10,7 @@ import {
 } from '../types/basketball';
 import { formatSigned, getPercentileColorClass } from '../utils/analytics';
 import { exportPlayerDossierReport } from '../utils/export';
+import { buildComparePath, isPlainLeftClick } from '../utils/seo';
 import { PlayerDnaPanel } from './PlayerDnaPanel';
 import { PercentileProfile } from './PercentileProfile';
 import { OnOffPanel } from './OnOffPanel';
@@ -110,14 +111,18 @@ export const PlayerDossier: React.FC<PlayerDossierProps> = ({
       {/* Top Dossier Header */}
       <div className="bg-[#121822] border border-white/8 rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={onBack}
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+              onBack();
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             Torna alla Watchlist
-          </button>
+          </a>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -148,14 +153,21 @@ export const PlayerDossier: React.FC<PlayerDossierProps> = ({
               <Printer className="w-3.5 h-3.5" />
               Stampa / PDF
             </button>
-            <button
-              type="button"
-              onClick={() => onCompare(player.id)}
+            <a
+              href={buildComparePath(
+                player.id,
+                allPlayers.find((p) => p.id !== player.id)?.id
+              )}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onCompare(player.id);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#192231] hover:bg-[#233146] text-slate-100 border border-white/10 rounded-lg transition-colors whitespace-nowrap"
             >
               <GitCompare className="w-3.5 h-3.5" />
               Confronta 1v1
-            </button>
+            </a>
           </div>
         </div>
 

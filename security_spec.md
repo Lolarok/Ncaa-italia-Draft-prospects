@@ -29,3 +29,6 @@
 15. **BigBoard Immutable Field Tampering**: User A updates `big_boards/{uid}_draft2027` trying to alter `boardType` or `createdAt` or add ghost field `weight: 999`.
 16. **Shortlist Unbounded Array / Type Poisoning**: User A updates `/users/{uid}` with a `shortlist` containing 55 items (`> 50`) or non-string/invalid ID element `["../../evil"]`.
 17. **Cross-User Shortlist Tampering**: User B attempts to update `/users/userA` shortlist field or inject ghost field `isAdmin: true` into their own profile.
+18. **Non-Admin Traffic Analytics Read**: Unauthenticated visitor or verified non-admin user (`other@gmail.com`) calls `get` or `list` on `/site_visits`.
+19. **Unverified Admin Email Spoof**: Signed-in user with `email: "darioskerletic@gmail.com"` and `email_verified: false` calls `list` or `delete` on `/site_visits`.
+20. **SiteVisit Shadow Field / Update Tampering**: Attacker sends `site_visits/v1` with ghost field `ip: "1.2.3.4"` or attempts an `update` on an existing `site_visits` record.
